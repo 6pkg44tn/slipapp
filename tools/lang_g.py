@@ -71,6 +71,11 @@ G = [
     ("Copy the new address", "Copier la nouvelle adresse", "複製新網址"),
     ("Open it", "L'ouvrir", "開啟"),
     ("Press and hold the address to copy it", "Appuyez longuement sur l'adresse pour la copier", "長按網址即可複製"),
+    # the gift card box (2.27)
+    ("The gift card paid all of it", "La carte cadeau a tout payé", "禮品卡支付了全數"),
+    # after saving a receipt (2.27)
+    ("Saved.", "Enregistré.", "已儲存。"),
+    ("Add another receipt", "Ajouter un autre ticket", "新增另一張收據"),
 ]
 RULES_G = [
     ("send by {n} {mon}", "à envoyer d'ici le {n} {mon}", "{mon}{n}日前寄出"),

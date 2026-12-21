@@ -2,6 +2,12 @@
 
 The version number is shown at the bottom of Settings in the app.
 
+## 2.27 (21 Dec 2026)
+- A receipt paid with several gift cards now adds all of them together. Before, only the largest gift card line counted, and the rest of the bill went to the second card.
+- The gift card box has an "All of it" button: one tap clears the amount, so the gift card pays the whole bill.
+- A date printed straight into the time and a till number, as at the foot of a Tesco receipt ("3/11/2620:01372808…"), is now read as the date.
+- After a receipt is saved, a bar above the tabs offers "Add another receipt", which opens the camera or photo library straight away. It goes when you change tab or close it.
+
 ## 2.26 (19 Dec 2026)
 - Slip is moving from 6pkg44tn.github.io/nx-claims to 6pkg44tn.github.io/slipapp. Once the new address is live, a copy opened from the old one shows the new address and how to move across: back up, add the new address to the Home Screen, and restore there.
 

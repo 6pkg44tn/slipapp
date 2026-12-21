@@ -451,6 +451,7 @@ input[type="text"], input[type="email"], input[type="date"], input[type="search"
 .projection[data-level="over"] { color: var(--stop); }
 .actions { display: flex; flex-wrap: wrap; gap: 0.6rem; }
 .actions .grow { flex: 1 1 12rem; }
+.actions.end { justify-content: flex-end; }
 .raw > summary { font-size: var(--t-sm); color: var(--ink-2); cursor: pointer; min-height: 36px; display: flex; align-items: center; }
 .raw .hint { margin: 0.4rem 0; }
 .raw .btn { margin-top: 0.5rem; }
@@ -521,6 +522,18 @@ html[lang^="zh"] .row { grid-template-columns: 4.5rem minmax(0, 1fr) auto auto; 
   padding: 0.75rem 1rem; border-radius: 10px; box-shadow: 0 6px 24px rgb(0 0 0 / 0.18);
   background: var(--ink); color: var(--paper); font-size: var(--t-sm); font-weight: 500; text-align: center;
 }
+/* after a receipt is saved: the next one in one tap (see showAgain) */
+.again {
+  position: fixed; z-index: 21; bottom: calc(4.6rem + env(safe-area-inset-bottom, 0px));
+  left: max(16px, env(safe-area-inset-left, 0px)); right: max(16px, env(safe-area-inset-right, 0px)); max-width: 32rem; margin-inline: auto;
+  display: flex; align-items: center; gap: 0.5rem; padding: 0.4rem 0.25rem 0.4rem 1rem; border-radius: 10px; box-shadow: 0 6px 24px rgb(0 0 0 / 0.18);
+  background: var(--ink); color: var(--paper); font-size: var(--t-sm); font-weight: 500;
+}
+.again-text { flex: 1 1 auto; min-width: 0; }
+.again .btn { flex: none; background: var(--paper); color: var(--ink); border-color: var(--paper); }
+.again-x { flex: none; width: 44px; height: 44px; border: 0; border-radius: 50%; background: transparent; color: inherit; font-size: 1.5rem; line-height: 1; cursor: pointer; }
+body.again-on .app { padding-bottom: calc(10.5rem + env(safe-area-inset-bottom, 0px)); }
+body.again-on .toast { bottom: calc(8.6rem + env(safe-area-inset-bottom, 0px)); }
 @media (prefers-reduced-motion: reduce) { .meter i { transition: none; } .read[data-state="reading"]::before { animation: none; } }
 
 /* version 2: books, categories, reward schemes */
@@ -995,6 +1008,7 @@ html[data-cap="good"] .cols-sm .col[data-level="near"] i { background: var(--ink
           <div class="field"><label for="dGiftRate">Discount (%)</label><input id="dGiftRate" type="text" inputmode="decimal" autocomplete="off" maxlength="6"></div>
           <div class="field" id="dGiftAmtWrap"><label for="dGiftAmt">Gift card paid (£)</label><input id="dGiftAmt" type="text" inputmode="decimal" autocomplete="off" maxlength="12" placeholder="All of it"></div>
         </div>
+        <div class="actions end" id="dGiftAllWrap" hidden><button type="button" class="btn tiny" id="dGiftAll" aria-label="The gift card paid all of it">All of it</button></div>
         <p class="hint" id="dGiftNote" hidden></p>
         <div class="field" id="dCard2Wrap" hidden>
           <label for="dCard2">The rest was paid with</label>
@@ -1605,6 +1619,12 @@ html[data-cap="good"] .cols-sm .col[data-level="near"] i { background: var(--ink
     </button>
   </div>
 </nav>
+<div class="again" id="againBar" hidden>
+  <p class="again-text" role="status"><span id="againSaved">Saved.</span> <span id="againNote"></span></p>
+  <label class="btn tiny" for="againInput" id="againLabel" role="button" tabindex="0">Add another receipt</label>
+  <input class="vh" id="againInput" type="file" accept="image/*" multiple tabindex="-1">
+  <button type="button" class="again-x" id="againClose" aria-label="Close">&times;</button>
+</div>
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 <dialog class="viewer" id="viewer" aria-label="Receipt photo">
   <div class="v-bar">
@@ -1622,7 +1642,7 @@ html[data-cap="good"] .cols-sm .col[data-level="near"] i { background: var(--ink
 <script>
 (() => {
   "use strict";
-  const VERSION = "2.26";
+  const VERSION = "2.27";
 
   /* ---------- small helpers ---------- */
   const $ = (id) => document.getElementById(id);
@@ -1904,25 +1924,43 @@ html[data-cap="good"] .cols-sm .col[data-level="near"] i { background: var(--ink
   ];
   const GIFT_LINE = /G[I1L]FT\s*CARD/, NOT_PAID = /REMAINING|BALANCE/;
   const TOTAL_SKIP = [/SUB\s*-?\s*TOTAL/, /TOTAL\s*(SAVINGS?|SAVED|ITEMS?|QTY|NUMBER|DISCOUNTS?|VAT|TAX|POINTS|PROMOTIONS?|OFFERS?)/, /(SAVINGS?|VAT|TAX|DISCOUNTS?|POINTS|PROMOTIONS?)\s*TOTAL/];
+  const upperLines = (lines) => lines.map((l) => String(l).toUpperCase().replace(/T[O0]TA[L1I]/g, "TOTAL").replace(/BA[L1I]ANCE/g, "BALANCE"));
+  /* the amount on each line of one level, taken from the next line when the amount is printed under its label */
+  function levelFound(U, level) {
+    const found = [];
+    for (let i = 0; i < U.length; i++) {
+      if (!TOTAL_LEVELS[level].some((re) => re.test(U[i]))) continue;
+      if (level === 1 && TOTAL_SKIP.some((re) => re.test(U[i]))) continue;
+      /* a line saying what is left on a gift card is not a payment */
+      if (level === 2 && NOT_PAID.test(U[i])) continue;
+      let amounts = moneyIn(U[i]);
+      if (!amounts.length && i + 1 < U.length && !/[A-Z]{3,}/.test(U[i + 1].replace(/GBP/g, ""))) amounts = moneyIn(U[i + 1]);
+      if (amounts.length) found.push({ v: amounts[amounts.length - 1], gift: level === 2 && GIFT_LINE.test(U[i]) });
+    }
+    return found;
+  }
+  /* What gift cards paid together. Several gift cards can pay one bill, each on its own line (Morrisons prints each one with
+     what is left on it), so the lines are added up. If that comes to more than could have been paid, the slip may print each
+     payment twice: a repeated amount then counts once for each pair, and failing that the largest payment stands alone. */
+  function giftSum(list, most) {
+    const sum = list.reduce((s, v) => s + v, 0);
+    if (!most || sum <= most) return sum;
+    const n = new Map(); for (const v of list) n.set(v, (n.get(v) || 0) + 1);
+    let half = 0; for (const [v, c] of n) half += v * Math.ceil(c / 2);
+    return half <= most ? half : Math.max(...list);
+  }
   function parseTotal(lines) {
-    const U = lines.map((l) => l.toUpperCase().replace(/T[O0]TA[L1I]/g, "TOTAL").replace(/BA[L1I]ANCE/g, "BALANCE"));
+    const U = upperLines(lines);
     for (let level = 0; level < TOTAL_LEVELS.length; level++) {
-      const found = [];
-      for (let i = 0; i < U.length; i++) {
-        if (!TOTAL_LEVELS[level].some((re) => re.test(U[i]))) continue;
-        if (level === 1 && TOTAL_SKIP.some((re) => re.test(U[i]))) continue;
-        /* a line saying what is left on a gift card is not a payment */
-        if (level === 2 && NOT_PAID.test(U[i])) continue;
-        let amounts = moneyIn(U[i]);
-        if (!amounts.length && i + 1 < U.length && !/[A-Z]{3,}/.test(U[i + 1].replace(/GBP/g, ""))) amounts = moneyIn(U[i + 1]);
-        if (amounts.length) found.push({ v: amounts[amounts.length - 1], gift: level === 2 && GIFT_LINE.test(U[i]) });
-      }
+      const found = levelFound(U, level);
       if (!found.length) continue;
       /* With no total printed, the payment lines stand in for it. A card payment is often printed twice, so the largest
-         card line is taken once; anything paid by gift card is added to it. */
+         card line is taken once; what the gift cards paid is added to it. A total printed before deductions, when there
+         is one, caps what the gift cards can have paid. */
       if (level === 2) {
-        const most = (list) => (list.length ? Math.max(...list.map((f) => f.v)) : 0);
-        const paid = most(found.filter((f) => !f.gift)) + most(found.filter((f) => f.gift));
+        const card = Math.max(0, ...found.filter((f) => !f.gift).map((f) => f.v));
+        const before = [3, 4].map((l) => levelFound(U, l)).find((f) => f.length), cap = before ? before[0].v : 0;
+        const paid = card + giftSum(found.filter((f) => f.gift).map((f) => f.v), cap > card ? cap - card : 0);
         if (paid > 0) return paid;
         continue;
       }
@@ -1939,11 +1977,13 @@ html[data-cap="good"] .cols-sm .col[data-level="near"] i { background: var(--ink
       if (validISO(iso)) found.push({ pos, iso });
     };
     let m;
-    const a = /(^|[^\d])(\d{1,2})\s?[\/\-.]\s?(\d{1,2})\s?[\/\-.]\s?(\d{2}(?=\d{1,2}[:.]\d{2}(?!\d))|\d{4}(?=\d{1,2}[:.]\d{2}(?!\d))|\d{4}(?!\d)|\d{2}(?!\d))/g;
+    /* A date can run straight into the time, and the time straight into a till number, as at the foot of a Tesco receipt:
+       "3/11/2620:01372808..." is 3 Nov 26 at 20:01. */
+    const a = /(^|[^\d])(\d{1,2})\s?[\/\-.]\s?(\d{1,2})\s?[\/\-.]\s?(\d{2}(?=\d{1,2}[:.]\d{2})|\d{4}(?=\d{1,2}[:.]\d{2})|\d{4}(?!\d)|\d{2}(?!\d))/g;
     while ((m = a.exec(T))) add(m.index, m[4], m[3], m[2]);
     const b = /(^|[^\d])(\d{4})[\/\-.](\d{1,2})[\/\-.](\d{1,2})(?!\d)/g;
     while ((m = b.exec(T))) add(m.index, m[2], m[3], m[4]);
-    const c = /(^|[^\d])(\d{1,2})\s?[\-\/ ]?\s?(JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC)[A-Z]*\.?\s?[\-\/ ,]?\s?(\d{4}|\d{2})(?:(?!\d)|(?=\d{1,2}[:.]\d{2}(?!\d)))/g;
+    const c = /(^|[^\d])(\d{1,2})\s?[\-\/ ]?\s?(JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC)[A-Z]*\.?\s?[\-\/ ,]?\s?(\d{2}(?=\d{1,2}[:.]\d{2})|\d{4}(?=\d{1,2}[:.]\d{2})|\d{4}(?!\d)|\d{2}(?!\d))/g;
     while ((m = c.exec(T))) add(m.index, m[4], MON[m[3]], m[2]);
     const dayMs = 86400000, t0 = new Date(today + "T12:00:00").getTime();
     const age = (iso) => Math.round((t0 - new Date(iso + "T12:00:00").getTime()) / dayMs);
@@ -2055,15 +2095,15 @@ html[data-cap="good"] .cols-sm .col[data-level="near"] i { background: var(--ink
   window.NXC = { parseReceiptText, version: VERSION, cardLedger, normCard: (d) => normCard(d, new Set()), normCards, stackBp, cardCashBp, looseKey, termsOn, pastWith, tidyPast,
     cloud: { flush: () => cloudUpload(), delay: (ms) => { cloudDelay = ms; }, open: async (env, secret) => (await unseal(env, secret)).data,
       seal: async (secret, text) => { const dk = await newBackupKey(); return seal(dk, [await lockKey(dk, "passphrase", secret)], text); }, key: () => cloudKey(), cfg: () => cloudCfg() } };
-  /* what a receipt says was paid by gift card, when it says so: used to fill in a part-payment */
-  function parseGift(text) {
-    let best = 0;
-    for (const line of String(text || "").toUpperCase().split(/\r?\n/)) {
-      if (!GIFT_LINE.test(line) || NOT_PAID.test(line)) continue;
-      const a = moneyIn(line); if (a.length) best = Math.max(best, a[a.length - 1]);
-    }
-    return best;
-  }   // lets a misread receipt be checked from the console
+  /* what a receipt says was paid by gift card, when it says so: used to fill in a part-payment. Every gift card line counts,
+     so two gift cards on one bill are added together. With the total read, the most they can have paid is the total less
+     what a bank card paid (see giftSum). */
+  function parseGift(text, total) {
+    const found = levelFound(upperLines(String(text || "").split(/\r?\n/)), 2);
+    const card = Math.max(0, ...found.filter((f) => !f.gift).map((f) => f.v)), most = total ? (total > card ? total - card : total) : 0;
+    return giftSum(found.filter((f) => f.gift).map((f) => f.v), most);
+  }
+  window.NXC.parseGift = parseGift;   // lets a misread receipt be checked from the console
 
   /* ---------- stored data ---------- */
   function normShops(list) {
@@ -2452,6 +2492,13 @@ html[data-cap="good"] .cols-sm .col[data-level="near"] i { background: var(--ink
     await photoDB.put(id, items);
   }
 
+  /* After a new receipt is saved, a bar above the tabs offers the next one, so a pile of receipts can go in one after another
+     without going back to the Add tab. It has its own photo picker, because an iPhone opens the camera only from a tap on a
+     control that can be seen. It goes when the tab changes, another expense is started, or it is closed. */
+  function showAgain(note) {
+    $("againNote").textContent = note || ""; $("againBar").hidden = false; document.body.classList.add("again-on");
+  }
+  function hideAgain() { if ($("againBar").hidden) return; $("againBar").hidden = true; document.body.classList.remove("again-on"); }
   let toastTimer = 0;
   function toast(msg, ms) {
     const t = $("toast"); t.textContent = msg; t.hidden = false;
@@ -3578,7 +3625,7 @@ html[data-cap="good"] .cols-sm .col[data-level="near"] i { background: var(--ink
   function currentView() { return state.settingsOpen ? "settings" : state.tab; }
   function go(view, opts = {}) {
     const from = currentView();
-    if (from !== view) scrollAt[from] = window.scrollY;
+    if (from !== view) { scrollAt[from] = window.scrollY; hideAgain(); }
     if (view === "settings") state.settingsOpen = true; else { state.settingsOpen = false; state.tab = view; }
     renderViews();
     if (opts.scroll === false || from === view) return;
@@ -4029,6 +4076,8 @@ html[data-cap="good"] .cols-sm .col[data-level="near"] i { background: var(--ink
     $("dGiftAmtWrap").hidden = d.cur !== HOME;
     const part = draftGiftPart(d), others = state.settings.cards.filter((c) => c.kind !== "gift"), sel = $("dCard2"), sig = others.map((c) => c.id + "=" + c.name).join("|");
     $("dCard2Wrap").hidden = !part;
+    /* with an amount typed, one tap gives the whole bill back to the gift card (an empty box means all of it) */
+    $("dGiftAllWrap").hidden = d.cur !== HOME || !$("dGiftAmt").value.trim();
     if (sel.dataset.sig !== sig) { sel.replaceChildren(...others.map((c) => el("option", { value: c.id }, c.name + " · " + cardRateLabel(c))), el("option", { value: "" }, "Cash or something else")); sel.dataset.sig = sig; }
     if (!others.some((c) => c.id === d.card2)) d.card2 = "";
     if (part && !d.card2 && !d.card2Touched) { const usual = others.find((c) => c.id === state.settings.usualCard); if (usual) d.card2 = usual.id; }
@@ -4193,7 +4242,7 @@ html[data-cap="good"] .cols-sm .col[data-level="near"] i { background: var(--ink
   /* ---------- the draft expense ---------- */
   function openDraft(o) {
     const from = currentView();
-    closeDraft(true);
+    closeDraft(true); hideAgain();
     go("add", { scroll: false });
     const x = o.expense || null;
     const d = state.draft = {
@@ -4479,7 +4528,7 @@ html[data-cap="good"] .cols-sm .col[data-level="near"] i { background: var(--ink
     if (r.date) { got += 1; if (!d.touched.date) $("dDate").value = r.date; }
     const seen = detectCurrency(text);
     if (seen && seen !== HOME && !d.curTouched && CURRENCIES.includes(seen)) { d.cur = seen; d.curFromReceipt = true; $("dCur").value = seen; }
-    const giftPaid = parseGift(text), gifts = state.settings.cards.filter((c) => c.kind === "gift");
+    const giftPaid = parseGift(text, r.pence), gifts = state.settings.cards.filter((c) => c.kind === "gift");
     if (giftPaid && gifts.length && !d.cardTouched && !d.editId) {
       const shop = looseKey($("dMerchant").value);
       d.card = (gifts.find((c) => shop && looseKey(c.name).includes(shop)) || gifts[0]).id; d.giftTouched = false; d.fromReceiptGift = true;
@@ -4574,9 +4623,10 @@ html[data-cap="good"] .cols-sm .col[data-level="near"] i { background: var(--ink
     state.settings.book = b; saveSettings();
     state.month = date.slice(0, 7); state.openId = id; state.confirmDeleteId = null;
     if (state.view === "cal") state.calDay = date;
+    const again = !prev && d.photos.length > 0;
     closeDraft(true);
     renderAll(); go("track", { scroll: false }); focusExpense(id, true);
-    if (photoNote) toast("Saved." + photoNote, 7000);
+    if (again) showAgain(photoNote.trim()); else if (photoNote) toast("Saved." + photoNote, 7000);
   }
 
   /* ---------- settings actions ---------- */
@@ -5575,6 +5625,12 @@ html[data-cap="good"] .cols-sm .col[data-level="near"] i { background: var(--ink
     const files = Array.from(e.target.files || []); e.target.value = "";
     if (files.length) addPhotos(files);
   });
+  $("againLabel").addEventListener("keydown", labelKey("againInput"));
+  $("againInput").addEventListener("change", (e) => {
+    const files = Array.from(e.target.files || []); e.target.value = "";
+    if (files.length) { hideAgain(); addPhotos(files); }
+  });
+  $("againClose").addEventListener("click", hideAgain);
   $("manualBtn").addEventListener("click", () => { openDraft({}); $("dMerchant").focus({ preventScroll: true }); });
   $("draftClose").addEventListener("click", () => {
     const back = state.draft && state.draft.editId && state.draft.from === "track";
@@ -5648,6 +5704,10 @@ html[data-cap="good"] .cols-sm .col[data-level="near"] i { background: var(--ink
   $("dCard").addEventListener("change", (e) => { const d = state.draft; if (!d) return; d.card = e.target.value; d.cardTouched = true; d.giftTouched = false; renderDraftGift(); renderProjection(); });
   $("dGiftRate").addEventListener("input", () => { const d = state.draft; if (!d) return; d.giftTouched = true; renderGiftNote(); renderProjection(); });
   $("dGiftAmt").addEventListener("input", () => { if (!state.draft) return; renderDraftGift(); renderProjection(); });
+  $("dGiftAll").addEventListener("click", () => {
+    if (!state.draft) return;
+    $("dGiftAmt").value = ""; renderDraftGift(); renderProjection();
+  });
   $("dCard2").addEventListener("change", (e) => { const d = state.draft; if (!d) return; d.card2 = e.target.value; d.card2Touched = true; renderProjection(); });
   $("dSplitMode").addEventListener("click", (e) => {
     const btn = e.target.closest("button[data-mode]"), d = state.draft; if (!btn || !d) return;
