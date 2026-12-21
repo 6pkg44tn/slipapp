@@ -76,6 +76,14 @@ G = [
     # after saving a receipt (2.27)
     ("Saved.", "Enregistré.", "已儲存。"),
     ("Add another receipt", "Ajouter un autre ticket", "新增另一張收據"),
+    # a date that wasn't read (2.28)
+    ("Check", "À vérifier", "請核對"),
+    ("Read the shop and total, but not the date. Today's date is filled in, so check it.",
+     "Magasin et total lus, mais pas la date. La date du jour est indiquée : vérifiez-la.",
+     "已讀取店舖和總額，但讀不到日期。已填上今天的日期，請核對。"),
+    ("Read what it could, but not the date. Today's date is filled in, so check it, and fill in the rest from the receipt.",
+     "Lecture partielle, sans la date. La date du jour est indiquée : vérifiez-la, et complétez le reste d'après le ticket.",
+     "已讀取可辨認的部分，但讀不到日期。已填上今天的日期，請核對，其餘請按收據填寫。"),
 ]
 RULES_G = [
     ("send by {n} {mon}", "à envoyer d'ici le {n} {mon}", "{mon}{n}日前寄出"),

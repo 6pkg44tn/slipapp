@@ -395,7 +395,11 @@ input[type="text"], input[type="email"], input[type="date"], input[type="search"
   border: 1.5px solid var(--rule); border-radius: 4px; background: var(--slip); color: var(--ink);
   font-size: 1rem; -webkit-appearance: none; appearance: none;
 }
-.field.unsure input { border-color: var(--warn); box-shadow: 0 0 0 1px var(--warn); }
+.field.unsure input { border-color: var(--warn); box-shadow: 0 0 0 1px var(--warn); background: color-mix(in srgb, var(--warn) 12%, var(--slip)); }
+.warn-ico { width: 1.05em; height: 1.05em; flex: none; vertical-align: -0.15em; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.unsure-tag { display: none; }
+.field.unsure label { color: var(--warn); font-weight: 600; }
+.field.unsure .unsure-tag { display: inline-flex; align-items: center; gap: 0.3em; padding: 0.05em 0.5em; border: 1.5px solid currentColor; border-radius: 999px; white-space: nowrap; vertical-align: 0.05em; }
 .field-note { margin: 0; font-size: var(--t-xs); line-height: 1.35; color: var(--warn); font-weight: 500; }
 .vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .hint { font-size: var(--t-sm); color: var(--ink-2); }
@@ -440,6 +444,8 @@ input[type="text"], input[type="email"], input[type="date"], input[type="search"
 .v-stage.zoomed img { max-width: none; max-height: none; cursor: zoom-out; }
 .v-hint { margin: 0; text-align: center; font-size: var(--t-xs); color: #b8c0d0; padding: 0.4rem 1rem calc(0.5rem + env(safe-area-inset-bottom, 0px)); }
 .read { font-size: var(--t-sm); color: var(--ink-2); display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.75rem; }
+.read.warn { color: var(--warn); font-weight: 500; }
+.read.warn #readText { display: flex; gap: 0.4rem; align-items: baseline; }
 .read[data-state="reading"]::before { content: ""; width: 0.6rem; height: 0.6rem; border-radius: 50%; background: var(--ribbon); animation: pulse 1s ease-in-out infinite; }
 @keyframes pulse { 50% { opacity: 0.25; } }
 .pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr)); gap: 0.9rem; align-items: end; }   /* boxes line up even when one label takes two lines */
@@ -968,7 +974,7 @@ html[data-cap="good"] .cols-sm .col[data-level="near"] i { background: var(--ink
           <p class="field-note" id="dCurNote" hidden></p>
         </div>
         <div class="field">
-          <label for="dDate">Purchase date</label>
+          <label for="dDate"><span>Purchase date</span> <span class="unsure-tag"><svg class="warn-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5 2.5 20.5h19L12 3.5z"/><path d="M12 10v4.5M12 17.6v.1"/></svg><span>Check</span></span></label>
           <input id="dDate" type="date" aria-describedby="dDateNote">
           <p class="field-note" id="dDateNote" hidden>Not found on the receipt, so this is today's date. Check it.</p>
         </div>
@@ -1642,7 +1648,7 @@ html[data-cap="good"] .cols-sm .col[data-level="near"] i { background: var(--ink
 <script>
 (() => {
   "use strict";
-  const VERSION = "2.27";
+  const VERSION = "2.28";
 
   /* ---------- small helpers ---------- */
   const $ = (id) => document.getElementById(id);
@@ -4287,7 +4293,9 @@ html[data-cap="good"] .cols-sm .col[data-level="near"] i { background: var(--ink
   function markDate(unsure) {
     $("dDate").closest(".field").classList.toggle("unsure", !!unsure);
     $("dDateNote").hidden = !unsure;
+    if (state.draft) renderReadLine(state.draft);
   }
+  const WARN_ICON = '<svg class="warn-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5 2.5 20.5h19L12 3.5z"/><path d="M12 10v4.5M12 17.6v.1"/></svg>';
   function closeDraft(revoke) {
     const d = state.draft; if (!d) return;
     if (d.readState === "reading") stopReader();
@@ -4300,9 +4308,25 @@ html[data-cap="good"] .cols-sm .col[data-level="near"] i { background: var(--ink
     if (d.readState === "done") return d.guessed
       ? "Read on this phone. The shop name was taken from the top of the receipt, so check it, and the other fields, before you save."
       : "Read on this phone. Check the shop, total and date before you save.";
+    /* a date that wasn't read is said at the top too, since the date box is further down (see markDate) */
+    if (d.readState === "partial" && d.dateUnsure) return d.readGot && d.readGot.shop && d.readGot.total
+      ? "Read the shop and total, but not the date. Today's date is filled in, so check it."
+      : "Read what it could, but not the date. Today's date is filled in, so check it, and fill in the rest from the receipt.";
     if (d.readState === "partial") return "Read what it could. Fill in the rest from the receipt.";
     if (d.readState === "none") return "Nothing useful could be read from this photo. Type the details, or try a flatter, closer photo.";
     return d.readState || "";
+  }
+  /* the line at the top of the form: what the reader is doing, or what it found. It turns amber while the date is a guess. */
+  function renderReadLine(d) {
+    const st = $("readStatus"), msg = readMessage(d), busy = d.readState === "reading" || d.readState === "preparing";
+    const warn = !busy && d.readState === "partial" && !!d.dateUnsure;
+    st.dataset.state = busy ? "reading" : "idle"; st.classList.toggle("warn", warn);
+    const text = el("span", { id: "readText" });
+    if (warn) text.innerHTML = WARN_ICON;
+    text.append(el("span", {}, msg));
+    st.replaceChildren(text);
+    if (d.readState === "reading") st.append(el("button", { type: "button", class: "link", onclick: () => { stopReader(); d.readState = "Stopped. Type the details from the receipt."; renderDraft(); } }, "Stop"));
+    st.hidden = !msg;
   }
   function renderDraft() {
     const d = state.draft; if (!d) return;
@@ -4315,11 +4339,8 @@ html[data-cap="good"] .cols-sm .col[data-level="near"] i { background: var(--ink
     $("dVatWrap").hidden = d.book !== "business";
     const thumbs = $("thumbs"); thumbs.hidden = !d.photos.length;
     if (thumbs.childElementCount !== d.photos.length) thumbs.replaceChildren(...thumbButtons(d.photos.map((p) => p.url)));
-    const st = $("readStatus"), msg = readMessage(d), busy = d.readState === "reading" || d.readState === "preparing";
-    st.dataset.state = busy ? "reading" : "idle";
-    st.replaceChildren(el("span", { id: "readText" }, msg));
-    if (d.readState === "reading") st.append(el("button", { type: "button", class: "link", onclick: () => { stopReader(); d.readState = "Stopped. Type the details from the receipt."; renderDraft(); } }, "Stop"));
-    st.hidden = !msg;
+    renderReadLine(d);
+    const busy = d.readState === "reading" || d.readState === "preparing";
     $("readAgain").hidden = !(d.photos.length && d.readState && !busy);
     $("rawWrap").hidden = !d.raw; $("rawText").textContent = d.raw;
     $("rawWho").textContent = d.readerName ? "Read by the " + d.readerName + "." : "";
@@ -4534,6 +4555,7 @@ html[data-cap="good"] .cols-sm .col[data-level="near"] i { background: var(--ink
       d.card = (gifts.find((c) => shop && looseKey(c.name).includes(shop)) || gifts[0]).id; d.giftTouched = false; d.fromReceiptGift = true;
       $("dGiftAmt").value = r.pence && giftPaid < r.pence ? (giftPaid / 100).toFixed(2) : "";
     }
+    d.readGot = { shop: !!(r.shops.length || r.guess), total: !!r.pence };
     d.dateUnsure = !r.date && !d.touched.date && !d.editId;
     markDate(d.dateUnsure);
     autoFill(d);

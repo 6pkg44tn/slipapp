@@ -2,6 +2,9 @@
 
 The version number is shown at the bottom of Settings in the app.
 
+## 2.28 (21 Dec 2026)
+- When the reader can't find the date, it's harder to miss: the date box is tinted amber, its label shows a "Check" badge with a warning sign, and the line at the top of the form says the date wasn't read and that today's date is filled in. It all clears once you change the date.
+
 ## 2.27 (21 Dec 2026)
 - A receipt paid with several gift cards now adds all of them together. Before, only the largest gift card line counted, and the rest of the bill went to the second card.
 - The gift card box has an "All of it" button: one tap clears the amount, so the gift card pays the whole bill.
